@@ -1,0 +1,17 @@
+# Allowlist: ignore every file, then re-include source and config only.
+*
+!*/
+!.gitignore
+!*.py
+!*.ps1
+!requirements.txt
+!categories.json
+!shopee_main_categories.json
+
+# Never commit: browser profiles (cookies/logins), secrets, environments
+*_profile/
+.env*
+venv/
+.venv/
+__pycache__/
+node_modules/
