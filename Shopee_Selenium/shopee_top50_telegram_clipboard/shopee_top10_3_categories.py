@@ -1,6 +1,6 @@
 
 # ==========================================================
-# SHOPEE BESTSELLERS TOP 10 PER CATEGORY: 3 CHOSEN MAIN CATEGORIES
+# SHOPEE BESTSELLERS TOP 50 PER CATEGORY: 3 CHOSEN MAIN CATEGORIES
 # Python + Semi-Automated Selenium
 #
 # Product Name
@@ -63,7 +63,7 @@ BASE_DIR = Path(__file__).resolve().parent
 OUTPUT_DIR = BASE_DIR / "shopee_main_categories_output"
 CHROME_PROFILE = BASE_DIR / "shopee_schedule_chrome_profile"
 
-TOP_PER_CATEGORY = 10
+TOP_PER_CATEGORY = 50
 CATEGORIES_PER_RUN = 3
 PRODUCTS_PER_BATCH = 15
 BATCH_PAUSE_SECONDS = 5 * 60
