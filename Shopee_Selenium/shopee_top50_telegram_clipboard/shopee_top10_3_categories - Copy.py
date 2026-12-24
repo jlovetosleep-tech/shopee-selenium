@@ -4798,6 +4798,7 @@ def setup_telegram(*, use_clipboard=False):
 
 
 def send_collection_result(result):
+    return  # ปิดการแจ้งเตือน Telegram
     try:
         store = windows_credential_store()
         stored = store.get_password(TELEGRAM_SERVICE, TELEGRAM_ACCOUNT)
