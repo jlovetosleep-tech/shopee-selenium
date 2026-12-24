@@ -55,6 +55,16 @@ MAIN_CATEGORIES = (
 COMPUTERS_CATEGORY_URL = next(url for key, _, url in MAIN_CATEGORIES if key == COMPUTERS_CATEGORY_ID)
 
 
+def output_name(category_id, label):
+    """File name base for one category, e.g. 11044959_ความงามและของใช้ส่วนตัว.
+
+    Each run of a category overwrites the files with this name:
+    <name>.xlsx (Top 50), <name>_raw.xlsx and <name>_checkpoint.json.
+    """
+    label = re.sub(r'[\\/:*?"<>|]+', "_", str(label)).strip(" .") or "Unknown"
+    return f"{category_id}_{label}"
+
+
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 RUN_ID = (
@@ -73,6 +83,12 @@ PRODUCT_BRAND_WAIT = 15.0  # Brand is optional after this elapsed time.
 PRODUCT_READY_TIMEOUT = 60.0
 PRODUCT_POLL_INTERVAL = 1.5
 PRODUCT_STABLE_CHECKS = 2
+
+# Clicking product options for stock (seconds).
+OPTION_CLICK_WAIT = 1.0
+OPTION_READ_TIMEOUT = 5.0
+MAX_OPTION_COMBINATIONS = 100
+PRODUCT_RETRY_WAIT = 10
 SCROLL_PAUSE = 2
 BOTTOM_CHECKS = 5
 MAX_SCROLLS_PER_PAGE = 300

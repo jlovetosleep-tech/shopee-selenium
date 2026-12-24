@@ -12,10 +12,10 @@ from .browser import open_collector_browser
 from .checkpoint import load_recent_details, reuse_details, save_checkpoint
 from .config import (
     BATCH_PAUSE_SECONDS, DEBUG_DIR, MAIN_CATEGORIES, OUTPUT_DIR,
-    PRODUCTS_PER_BATCH, RUN_ID, TOP_PER_CATEGORY,
+    PRODUCTS_PER_BATCH, TOP_PER_CATEGORY, output_name,
 )
 from .errors import AccessBlocked, StopCollection
-from .excel_export import save_results
+from .excel_export import save_results, save_stock_workbook
 from .listing import click_next_page, collect_page_links, select_bestseller_sort, wait_for_next_page
 from .page_access import ensure_access, wait_before_closing
 from .product_detail import process_products
@@ -39,7 +39,8 @@ class CollectionResult:
         return 0 if self.finished and self.files_saved and self.top_count > 0 else 1
 
 
-def run_collection(category_ids_to_run=tuple(entry[0] for entry in MAIN_CATEGORIES), details=False):
+def run_collection(category_ids_to_run=tuple(entry[0] for entry in MAIN_CATEGORIES), details=False,
+                   limit=TOP_PER_CATEGORY):
     """Collect each main category into its own files; return True if all finished."""
     if input("ยืนยันว่าได้รับอนุญาตให้เก็บข้อมูล (y/n): ").strip().lower() != "y":
         return None
@@ -48,7 +49,7 @@ def run_collection(category_ids_to_run=tuple(entry[0] for entry in MAIN_CATEGORI
     for number, (category_id, label, url) in enumerate(targets, 1):
         print(f"\n##### หมวดที่ {number}/{len(targets)}: {label} ({category_id}) #####", flush=True)
         try:
-            result = collect_category(category_id, label, url, f"{category_id}_{RUN_ID}", details)
+            result = collect_category(category_id, label, url, output_name(category_id, label), details, limit)
         except Exception:
             traceback.print_exc()
             result = CollectionResult(False, False, 0, "บันทึกผลไม่สำเร็จ", label)
@@ -65,7 +66,7 @@ def run_collection(category_ids_to_run=tuple(entry[0] for entry in MAIN_CATEGORI
     return success
 
 
-def collect_category(category_id, category_label, category_url, run_id, details=False):
+def collect_category(category_id, category_label, category_url, name, details=False, limit=TOP_PER_CATEGORY):
 
     print("=" * 60)
 
@@ -79,7 +80,7 @@ def collect_category(category_id, category_label, category_url, run_id, details=
 
     print(f"TOP 50: แท็บสินค้าขายดีของหมวด {category_label}")
     if details:
-        print(f"เปิดหน้าสินค้าไม่เกิน {TOP_PER_CATEGORY} รายการ พัก {BATCH_PAUSE_SECONDS // 60} นาทีทุก {PRODUCTS_PER_BATCH} รายการ")
+        print(f"เปิดหน้าสินค้าไม่เกิน {limit} รายการ คลิกทุกตัวเลือกเพื่ออ่านสต็อก พัก {BATCH_PAUSE_SECONDS // 60} นาทีทุก {PRODUCTS_PER_BATCH} รายการ")
     else:
         print("เก็บจากหน้ารายการเท่านั้น ไม่เปิดหน้าสินค้า (ยังไม่ยืนยันว่าเป็นสินค้ามือ 1)")
 
@@ -88,6 +89,8 @@ def collect_category(category_id, category_label, category_url, run_id, details=
     print("=" * 60)
 
     raw_rows = []
+    detail_rows = []
+    stock_path = None
     opened_products = set()
     opened_count = 0
     detail_total = 0
@@ -102,11 +105,10 @@ def collect_category(category_id, category_label, category_url, run_id, details=
     collection_finished = False
     access_blocked = False
 
-    checkpoint_path = OUTPUT_DIR / (
+    checkpoint_path = OUTPUT_DIR / f"{name}_checkpoint.json"
 
-        f"main_bestsellers_checkpoint_no_dedup_{run_id}.json"
-
-    )
+    # Read earlier product pages now: this run overwrites the category's checkpoint.
+    known = load_recent_details(OUTPUT_DIR) if details else {}
 
     def checkpoint():
 
@@ -120,7 +122,9 @@ def collect_category(category_id, category_label, category_url, run_id, details=
 
     def save_excel_callback(reason="กำลังเก็บข้อมูล"):
         checkpoint()
-        save_results(raw_rows, run_id, reason)
+        save_results(raw_rows, name, reason)
+        if detail_rows:
+            save_stock_workbook(detail_rows, name)
 
     def after_product(row):
         nonlocal opened_count
@@ -341,8 +345,8 @@ def collect_category(category_id, category_label, category_url, run_id, details=
             page_number += 1
 
         if details:
-            known = load_recent_details(OUTPUT_DIR)
-            targets = [row for row in top_listing_rows(raw_rows) if not reuse_details(row, known)]
+            detail_rows = top_listing_rows(raw_rows)[:limit]
+            targets = [row for row in detail_rows if not reuse_details(row, known)]
             detail_total = len(targets)
             print(f"\nต้องเปิดหน้าสินค้า {detail_total} รายการ (ที่เหลือใช้ข้อมูลจากรอบก่อน)", flush=True)
             process_products(
@@ -419,11 +423,14 @@ def collect_category(category_id, category_label, category_url, run_id, details=
 
                 raw_rows,
 
-                run_id,
+                name,
 
                 reason
 
             )
+
+            if detail_rows:
+                stock_path = save_stock_workbook(detail_rows, name)
 
             print("\n" + "=" * 60)
 
@@ -564,6 +571,11 @@ def collect_category(category_id, category_label, category_url, run_id, details=
                 else "บันทึกไม่สำเร็จ"
 
             )
+
+            if detail_rows:
+                read_count = sum(row.get("stock_count") is not None for row in detail_rows)
+                print(f"\nSTOCK FILE: (มีสต็อกครบ {read_count}/{len(detail_rows)} สินค้า)")
+                print(stock_path or "บันทึกไม่สำเร็จ")
 
             print("\nCHECKPOINT:")
 

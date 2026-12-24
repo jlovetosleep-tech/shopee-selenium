@@ -5,9 +5,9 @@ from pathlib import Path
 from selenium import webdriver
 from selenium.common.exceptions import TimeoutException, WebDriverException
 
-from .checkpoint import load_recovery_rows, save_checkpoint
+from .checkpoint import checkpoint_files, load_recovery_rows, save_checkpoint
 from .collector import run_collection
-from .config import COMPUTERS_CATEGORY_ID, CORE_FIELDS, MAIN_CATEGORIES, OUTPUT_DIR, RUN_ID
+from .config import COMPUTERS_CATEGORY_ID, CORE_FIELDS, MAIN_CATEGORIES, OUTPUT_DIR, output_name
 from .errors import AccessBlocked, StopCollection
 from .excel_export import save_results
 from .page_access import ensure_access, wait_before_closing
@@ -16,14 +16,29 @@ from .rows import group_products, merge_product_group
 from .urls import category_ids
 
 
-def recovery_start_page(rows):
-    """Return the (label, URL) of the main category the checkpoint came from."""
+def checkpoint_category(rows):
+    """Return the (id, label, URL) of the main category the checkpoint came from, or None."""
     for row in rows:
         ids = category_ids(row.get("source_url") or "")
-        for category_id, label, url in MAIN_CATEGORIES:
-            if ids and ids[0] == category_id:
-                return label, url
-    return next((label, url) for key, label, url in MAIN_CATEGORIES if key == COMPUTERS_CATEGORY_ID)
+        for entry in MAIN_CATEGORIES:
+            if ids and ids[0] == entry[0]:
+                return entry
+    return None
+
+
+def recovery_start_page(rows):
+    """Return the (label, URL) of the main category the checkpoint came from."""
+    entry = checkpoint_category(rows) or next(e for e in MAIN_CATEGORIES if e[0] == COMPUTERS_CATEGORY_ID)
+    return entry[1], entry[2]
+
+
+def recovery_name(rows, source):
+    """Write back to the category's own files; an unknown checkpoint keeps its own name."""
+    entry = checkpoint_category(rows)
+    if entry:
+        return output_name(entry[0], entry[1])
+    stem = source.stem.removesuffix("_checkpoint")
+    return stem.removeprefix("main_bestsellers_checkpoint_") or stem
 
 
 def recovery_menu():
@@ -42,11 +57,7 @@ def recovery_menu():
     if choice not in {"2", "3", "4"}:
         return
 
-    paths = sorted(
-        OUTPUT_DIR.glob("main_bestsellers_checkpoint*.json"),
-        key=lambda path: path.stat().st_mtime,
-        reverse=True,
-    )
+    paths = checkpoint_files(OUTPUT_DIR)
     for number, path in enumerate(paths, 1):
         print(f"{number}. {path.name}")
     selection = input("พิมพ์หมายเลขหรือพาธไฟล์ Checkpoint: ").strip().strip('"')
@@ -63,8 +74,8 @@ def recovery_menu():
         print("โหลด Checkpoint ไม่สำเร็จ:", error)
         return
 
-    recovery_id = f"{RUN_ID}_recovery"
-    target = OUTPUT_DIR / f"main_bestsellers_checkpoint_{recovery_id}.json"
+    name = recovery_name(rows, source)
+    target = OUTPUT_DIR / f"{name}_checkpoint.json"
     reason = "ส่งออกข้อมูลที่มีใน Checkpoint"
     driver = None
     access_blocked = False
@@ -122,7 +133,7 @@ def recovery_menu():
     finally:
         try:
             save_checkpoint(rows, target)
-            raw, filtered, raw_ok, filtered_ok = save_results(rows, recovery_id, reason)
+            raw, filtered, raw_ok, filtered_ok = save_results(rows, name, reason)
             print("RAW:", raw if raw_ok else "บันทึกไม่สำเร็จ")
             print("FILTERED:", filtered if filtered_ok else "บันทึกไม่สำเร็จ")
             print("CHECKPOINT:", target)

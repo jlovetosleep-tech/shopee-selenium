@@ -14,8 +14,8 @@ from .brand import classify_product
 from .condition import read_structured_conditions
 from .config import (
     DEBUG_DIR, MAX_DEBUG_FILES, PRODUCT_BRAND_WAIT, PRODUCT_MIN_WAIT,
-    PRODUCT_POLL_INTERVAL, PRODUCT_READY_TIMEOUT, PRODUCT_STABLE_CHECKS,
-    REQUIRED_FIELDS, SAVE_EVERY,
+    PRODUCT_POLL_INTERVAL, PRODUCT_READY_TIMEOUT, PRODUCT_RETRY_WAIT,
+    PRODUCT_STABLE_CHECKS, REQUIRED_FIELDS, SAVE_EVERY,
 )
 from .errors import AccessBlocked, ProductPageIssue
 from .page_access import check_product_unavailable, ensure_access
@@ -26,9 +26,10 @@ from .product_parse import (
 from .rating import RATING_KEYS, read_rating
 from .rows import fill_blank_fields, update_status
 from .sold import read_detail_sold
-from .stock import STOCK_KEYS, read_stock
+from .stock import STOCK_KEYS
 from .text_utils import clean_text, now
 from .urls import product_key
+from .variants import option_price_range, read_variant_stock
 
 
 # ==========================================================
@@ -37,7 +38,7 @@ from .urls import product_key
 
 def save_debug(driver, row):
 
-    if all(
+    if row.get("stock_count") is not None and all(
         row.get(field)
         for field in REQUIRED_FIELDS
     ):
@@ -320,7 +321,11 @@ def extract_details(driver, row):
     row["category_source"] = category_source
 
     try:
-        row.update(read_stock(driver))
+        row.update(read_variant_stock(
+            driver, check_access=lambda: ensure_access(driver, row["original_url"])))
+        price_range = option_price_range(row["stock_by_option"])
+        if price_range:
+            row["price"], row["price_source"] = price_range, "Product options"
     except JavascriptException:
         row["stock_status"] = "อ่านสต็อกไม่ได้"
 
@@ -401,6 +406,15 @@ def inspect_product(driver, row, *, fill_only=False):
         row.update(candidate)
 
 
+def inspect_with_retry(driver, row):
+    """Open the product again once when its page could not be read."""
+    inspect_product(driver, row)
+    if row["status"].startswith(("Unavailable:", "Link review:")):
+        print(f"[RETRY] ลองเปิดอีกครั้งใน {PRODUCT_RETRY_WAIT} วินาที", flush=True)
+        sleep(PRODUCT_RETRY_WAIT)
+        inspect_product(driver, row)
+
+
 def process_products(
     driver,
     page_rows,
@@ -444,7 +458,7 @@ def process_products(
                 driver.current_window_handle
             )
 
-            inspect_product(driver, row)
+            inspect_with_retry(driver, row)
 
             opened_products.add(key)
             checkpoint()

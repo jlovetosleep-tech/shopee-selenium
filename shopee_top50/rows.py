@@ -166,7 +166,8 @@ def is_unopened_listing(row):
 def is_top_row(row):
     """Opened products must be confirmed new; listing-only rows must not look used."""
     if is_unopened_listing(row):
-        return row.get("sold_count") is not None and product_condition(row)[0] in {"มือ 1", "ไม่ระบุสภาพ"}
+        ranked = row.get("in_grid") or row.get("sold_count") is not None
+        return bool(ranked) and product_condition(row)[0] in {"มือ 1", "ไม่ระบุสภาพ"}
     return is_confirmed_new(row)
 
 
@@ -175,7 +176,7 @@ def bestseller_category_keys(rows):
     categories = {}
     for row in rows:
         # Cards without a sold label are ads or suggestions outside the ranked grid.
-        if row.get("collect_mode") == "listing" and row.get("sold_count") is None:
+        if row.get("collect_mode") == "listing" and row.get("sold_count") is None and not row.get("in_grid"):
             continue
         label = row.get("source_category") or row.get("category") or "Unknown"
         key = (str(row["shop_id"]), str(row["item_id"]))

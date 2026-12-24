@@ -65,6 +65,7 @@ def write_sheet(sheet, rows):
         ("Main Image URL", 75),
         ("Product Description", 90),
         ("Listing Sold Label", 28),
+        ("Price Note", 45),
     )
     headers = [header for header, _ in columns]
     link_columns = [headers.index(name) + 1 for name in ("Product URL", "Main Image URL")]
@@ -89,6 +90,7 @@ def write_sheet(sheet, rows):
             row.get("main_image_url", ""),
             row.get("description", ""),
             row.get("sold_label", ""),
+            row.get("price_note", ""),
         ]
         sheet.append([safe_text(value) for value in values])
         excel_row = sheet.max_row
@@ -162,7 +164,49 @@ def safe_save(book, path):
         book.close()
 
 
-def save_results(raw_rows, run_id, reason):
+def row_problem(row):
+    """Say why a row has no stock total, or return an empty string."""
+    status = row.get("status") or ""
+    if status.startswith(("Unavailable:", "Link review:")):
+        return status
+    if status == "Link collected":
+        return "ยังไม่ได้เปิดหน้าสินค้า"
+    if row.get("stock_count") is None:
+        return row.get("stock_status") or "ไม่แสดงสต็อก"
+    return ""
+
+
+def save_stock_workbook(rows, name):
+    """Write <name>_stock.xlsx: every rank that was opened, plus one row per option."""
+    book = Workbook()
+    book.active.title = "Top 50"
+    write_sheet(book.active, [
+        dict(row, price_note="; ".join(filter(None, (row.get("price_note"), row_problem(row)))))
+        for row in rows
+    ])
+
+    sheet = book.create_sheet("Stock ตามตัวเลือก")
+    columns = (("No.", 8), ("Item ID", 16), ("Shop ID", 14), ("Product Name", 55),
+               ("ตัวเลือก", 45), ("Price (THB)", 16), ("Stock", 12), ("สถานะ", 45))
+    sheet.append([header for header, _ in columns])
+    for number, row in enumerate(rows, 1):
+        options = row.get("stock_by_option") or [{"status": row_problem(row)}]
+        for option in options:
+            sheet.append([safe_text(value) if value not in (None, "") else None for value in (
+                number, str(row["item_id"]), str(row["shop_id"]), row.get("name"),
+                option.get("label"), option.get("price"), option.get("stock"), option.get("status"),
+            )])
+    for index, (_, width) in enumerate(columns, 1):
+        sheet.column_dimensions[get_column_letter(index)].width = width
+        sheet.cell(row=1, column=index).font = Font(bold=True, color="FFFFFF")
+        sheet.cell(row=1, column=index).fill = PatternFill(fill_type="solid", fgColor="305496")
+    sheet.freeze_panes = "E2"
+    sheet.auto_filter.ref = sheet.dimensions
+    return safe_save(book, OUTPUT_DIR / f"{name}_stock.xlsx")
+
+
+def save_results(raw_rows, name, reason):
+    """Write <name>.xlsx (Top 50) and <name>_raw.xlsx, overwriting earlier runs."""
     unique_rows = []
     duplicates = []
     for group in group_products(raw_rows).values():
@@ -194,17 +238,9 @@ def save_results(raw_rows, run_id, reason):
 
     ]
 
-    raw_path = OUTPUT_DIR / (
+    raw_path = OUTPUT_DIR / f"{name}_raw.xlsx"
 
-        f"main_bestsellers_raw_no_dedup_{run_id}.xlsx"
-
-    )
-
-    filtered_path = OUTPUT_DIR / (
-
-        f"main_bestsellers_top50_{run_id}.xlsx"
-
-    )
+    filtered_path = OUTPUT_DIR / f"{name}.xlsx"
 
     # RAW WORKBOOK
 
